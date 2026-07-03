@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         Nuclear Family — MultiFaction Edition (Hyper-Drive)
+// @name         Nuclear Racing Management (Hyper-Drive)
 // @namespace    torn.com.nuclearfamily.strict
 // @version      6.8.7
 // @description  Deeply isolated multi-faction alliance tournament dashboard. Built on KISS principles with dynamic tooltips, Class Handicaps, track select drop-downs, Steward race scraper, Cloudflare result ingestion, and focused automatic upload, gate diagnostics, and Control Center foundation.
