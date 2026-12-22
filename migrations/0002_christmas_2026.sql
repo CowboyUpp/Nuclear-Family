@@ -12,13 +12,14 @@ CREATE TABLE IF NOT EXISTS christmas_2026_races (
 );
 CREATE TABLE IF NOT EXISTS christmas_2026_results (
     race_id TEXT NOT NULL,
+    driver_key TEXT NOT NULL,
     driver_id TEXT,
     driver_name TEXT NOT NULL,
     position INTEGER NOT NULL,
     total_time REAL NOT NULL,
     best_lap REAL NOT NULL,
     racing_skill REAL,
-    PRIMARY KEY (race_id, driver_name),
+    PRIMARY KEY (race_id, driver_key),
     FOREIGN KEY (race_id) REFERENCES christmas_2026_races(race_id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_christmas_2026_results_race
