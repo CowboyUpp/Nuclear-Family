@@ -5741,7 +5741,7 @@ function runDatabaseToolsDiagnostics() {
     };
   }
 
-  function christmasUploadRace(race) {
+  function christmasUploadRace(race, suppressRefresh) {
     var token = STATE_STEWARD_TOKEN;
     if (!token || !race || !race.race_id) return Promise.resolve({ ok: false, skipped: true });
     return backendRequest(CF_CHRISTMAS_RACES_ENDPOINT, {
@@ -5754,7 +5754,11 @@ function runDatabaseToolsDiagnostics() {
     }, 12000).then(function(response) {
       return response.json().then(function(body) {
         if (!response.ok) throw new Error(body && body.error ? body.error : 'HTTP ' + response.status);
+        var savedStore = loadChristmasTournament();
+        var savedRace = savedStore.races.find(function(r) { return String(r.race_id) === String(race.race_id); });
+        if (savedRace) { savedRace.shared = true; saveChristmasTournament(savedStore); }
         CHRISTMAS_REMOTE_STATUS = 'Published';
+        if (!suppressRefresh) christmasRefreshFromBackend(true);
         return body;
       });
     }).catch(function(error) {
@@ -5809,7 +5813,7 @@ function runDatabaseToolsDiagnostics() {
         return;
       }
       var race = races[index++];
-      christmasUploadRace(race).then(function(result) {
+      christmasUploadRace(race, true).then(function(result) {
         if (!result || !result.ok) failed++;
         next();
       });
