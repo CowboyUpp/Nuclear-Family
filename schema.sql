@@ -1,5 +1,5 @@
 -- Nuclear Family Backend Schema
--- Version: v6.2-step1
+-- Version: v6.2-step2-christmas
 
 CREATE TABLE IF NOT EXISTS races (
     race_id TEXT PRIMARY KEY,
