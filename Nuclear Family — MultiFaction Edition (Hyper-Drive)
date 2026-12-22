@@ -348,7 +348,7 @@
   // This user's own Steward token (empty string = not a Steward)
   var STATE_STEWARD_TOKEN = secureGetValue(CONFIG_STOKEN_KEY, '') || '';
 
-  var ENGINE_VERSION = '6.9.0';
+  var ENGINE_VERSION = '6.9.3';
   var SCRAPER_SESSION_RACES = {}; // Prevent repeated scraper boot attempts for the same race page session.
   var STATE_ADMIN_TOKEN_SESSION = sessionStorage.getItem(CONFIG_ADMIN_SESSION_KEY) || '';
   var BACKEND_STEWARD_REGISTRY = {
@@ -5738,7 +5738,7 @@ function runDatabaseToolsDiagnostics() {
   }
 
   function christmasUploadRace(race) {
-    var token = STATE_ADMIN_TOKEN_SESSION || STATE_STEWARD_TOKEN;
+    var token = STATE_STEWARD_TOKEN;
     if (!token || !race || !race.race_id) return Promise.resolve({ ok: false, skipped: true });
     return backendRequest(CF_CHRISTMAS_RACES_ENDPOINT, {
       method: 'POST',
@@ -5792,7 +5792,7 @@ function runDatabaseToolsDiagnostics() {
       showScraperToast('No local Christmas races to publish.', 'info', 3000);
       return;
     }
-    var token = STATE_ADMIN_TOKEN_SESSION || STATE_STEWARD_TOKEN;
+    var token = STATE_STEWARD_TOKEN;
     if (!token) {
       showScraperToast('Steward token required to publish shared races.', 'error', 4000);
       return;
@@ -6041,7 +6041,7 @@ function runDatabaseToolsDiagnostics() {
     var standings = christmasRankRows(races);
     var html = '<div style="padding:22px;max-width:1180px;margin:0 auto;background:var(--nbf-main);color:var(--nbf-txt);font-family:sans-serif;">';
     html += '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--nbf-bld);padding-bottom:12px;margin-bottom:16px;"><div><h2 style="margin:0;font-size:18px;">🎄 Christmas 2026 Tournament</h2><p style="margin:5px 0 0;font-size:12px;color:var(--nbf-mut);">One combined tournament. Every race has its own results table, followed by the overall ranking across all captured races. Shared across Hyper-Drive users; local captures are retained as a fallback. Separate from league and championship data.</p></div><span style="font-size:11px;color:var(--nbf-mut);">' + races.length + ' race(s) · ' + christmasEscape(CHRISTMAS_REMOTE_STATUS) + '</span></div>';
-    html += '<div style="padding:14px;border:1px solid var(--nbf-bld);border-radius:10px;background:var(--nbf-alt2);margin-bottom:18px;"><h3 style="margin:0 0 10px;font-size:13px;">Add a race URL</h3><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><input id="nbf-xmas-url" type="url" placeholder="https://www.torn.com/page.php?sid=racing&tab=log&raceID=123456" style="flex:1;min-width:260px;padding:9px;border:1px solid var(--nbf-btn-border);border-radius:6px;background:var(--nbf-field-bg);color:var(--nbf-txt);font-size:12px;"><button id="nbf-xmas-open" style="padding:9px 13px;border:0;border-radius:6px;background:#15803d;color:#fff;font-weight:700;cursor:pointer;">Open &amp; Capture</button><button id="nbf-xmas-refresh" style="padding:9px 13px;border:1px solid var(--nbf-btn-border);border-radius:6px;background:var(--nbf-btn-base);color:var(--nbf-txt);cursor:pointer;">Refresh shared data</button>' + ((STATE_ADMIN_TOKEN_SESSION || STATE_STEWARD_TOKEN) ? '<button id="nbf-xmas-publish" style="padding:9px 13px;border:1px solid var(--nbf-btn-border);border-radius:6px;background:var(--nbf-btn-base);color:var(--nbf-txt);cursor:pointer;">Publish local captures</button>' : '') + '</div><p style="font-size:11px;color:var(--nbf-mut);line-height:1.5;margin:9px 0 0;">Paste a completed Torn race-log URL and open it. Hyper-Drive captures the result and fastest lap. Shared races are downloaded automatically; only an authorised steward can publish new races. Existing local captures can be published with the steward control. Racing skill is display-only.</p></div>';
+    html += '<div style="padding:14px;border:1px solid var(--nbf-bld);border-radius:10px;background:var(--nbf-alt2);margin-bottom:18px;"><h3 style="margin:0 0 10px;font-size:13px;">Add a race URL</h3><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><input id="nbf-xmas-url" type="url" placeholder="https://www.torn.com/page.php?sid=racing&tab=log&raceID=123456" style="flex:1;min-width:260px;padding:9px;border:1px solid var(--nbf-btn-border);border-radius:6px;background:var(--nbf-field-bg);color:var(--nbf-txt);font-size:12px;"><button id="nbf-xmas-open" style="padding:9px 13px;border:0;border-radius:6px;background:#15803d;color:#fff;font-weight:700;cursor:pointer;">Open &amp; Capture</button><button id="nbf-xmas-refresh" style="padding:9px 13px;border:1px solid var(--nbf-btn-border);border-radius:6px;background:var(--nbf-btn-base);color:var(--nbf-txt);cursor:pointer;">Refresh shared data</button>' + (STATE_STEWARD_TOKEN ? '<button id="nbf-xmas-publish" style="padding:9px 13px;border:1px solid var(--nbf-btn-border);border-radius:6px;background:var(--nbf-btn-base);color:var(--nbf-txt);cursor:pointer;">Publish local captures</button>' : '') + '</div><p style="font-size:11px;color:var(--nbf-mut);line-height:1.5;margin:9px 0 0;">Paste a completed Torn race-log URL and open it. Hyper-Drive captures the result and fastest lap. Shared races are downloaded automatically; only an authorised steward can publish new races. Existing local captures can be published with the steward control. Racing skill is display-only.</p></div>';
 
     html += '<section style="margin:18px 0 24px;"><h3 style="font-size:15px;margin:0 0 9px;">Individual race results</h3>';
     if (!races.length) html += '<p style="font-size:12px;color:var(--nbf-mut);">No races captured yet. Add completed race URLs above; each race will appear here as its own table.</p>';
