@@ -6047,7 +6047,7 @@ function runDatabaseToolsDiagnostics() {
     christmasRefreshFromBackend(false);
     var store = loadChristmasTournament();
     var allRaces = (store.races || []).slice();
-    var localPendingCount = allRaces.filter(function(r) { return r.shared === false; }).length;
+    var localPendingCount = allRaces.filter(function(r) { return r.shared !== true; }).length;
     var races = (CHRISTMAS_REMOTE_STATUS === 'Shared data connected' ? allRaces.filter(function(r) { return r.shared === true; }) : allRaces)
       .sort(function(a, b) { return String(a.captured_at || '').localeCompare(String(b.captured_at || '')); });
     var standings = christmasRankRows(races);
@@ -6059,7 +6059,7 @@ function runDatabaseToolsDiagnostics() {
     if (!races.length) html += '<p style="font-size:12px;color:var(--nbf-mut);">No races captured yet. Add completed race URLs above; each race will appear here as its own table.</p>';
     races.forEach(function(race, raceIndex) {
       var fastest = Number(race.fastest_lap);
-      html += '<div style="border:1px solid var(--nbf-bld);border-radius:8px;overflow:hidden;margin:10px 0 14px;"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px 11px;background:var(--nbf-alt);"><strong style="font-size:12px;">Race ' + (raceIndex + 1) + ' · #' + christmasEscape(race.race_id) + (race.track ? ' · ' + christmasEscape(race.track) : '') + '</strong><span style="font-size:11px;color:var(--nbf-mut);">Winner: <strong style="color:var(--nbf-txt);">' + christmasEscape(race.winner || '—') + '</strong> · Fastest lap: <strong style="color:#15803d;">' + christmasFormatTime(fastest) + '</strong> <button data-xmas-delete="' + christmasEscape(race.race_id) + '" style="margin-left:8px;border:0;background:none;color:#dc2626;cursor:pointer;font-size:11px;">Remove</button></span></div>';
+      html += '<div style="border:1px solid var(--nbf-bld);border-radius:8px;overflow:hidden;margin:10px 0 14px;"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px 11px;background:var(--nbf-alt);"><strong style="font-size:12px;">Race ' + (raceIndex + 1) + ' · #' + christmasEscape(race.race_id) + (race.track ? ' · ' + christmasEscape(race.track) : '') + '</strong><span style="font-size:11px;color:var(--nbf-mut);">Winner: <strong style="color:var(--nbf-txt);">' + christmasEscape(race.winner || '—') + '</strong> · Fastest lap: <strong style="color:#15803d;">' + christmasFormatTime(fastest) + '</strong>' + (race.shared === false ? ' <button data-xmas-delete="' + christmasEscape(race.race_id) + '" style="margin-left:8px;border:0;background:none;color:#dc2626;cursor:pointer;font-size:11px;">Remove local</button>' : '') + '</span></div>';
       html += '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;min-width:520px;"><thead><tr style="background:var(--nbf-alt2);"><th style="padding:7px;text-align:left;">Pos.</th><th style="padding:7px;text-align:left;">Driver</th><th style="padding:7px;text-align:right;">Race time</th><th style="padding:7px;text-align:right;">Fastest lap</th><th style="padding:7px;text-align:right;">Racing skill</th></tr></thead><tbody>';
       (race.results || []).slice().sort(function(a,b) { return a.position-b.position; }).forEach(function(driver) {
         var isWinner = Number(driver.position) === 1;
