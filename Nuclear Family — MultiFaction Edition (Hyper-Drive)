@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nuclear Family — MultiFaction Edition (Hyper-Drive)
 // @namespace    torn.com.nuclearfamily.strict
-// @version      6.9.2
+// @version      6.9.3
 // @description  Multi-faction racing dashboard with isolated Christmas 2026 tournament tables, fastest-lap capture, Steward ingestion, and league tools.
 // @author       cowboyup
 // @match        https://www.torn.com/page.php?sid=racing*
@@ -49,6 +49,10 @@
    *     BOOK 13 — Torn API Sync Pipeline
    *     BOOK 14 — Help Library
    *     BOOK 15 — Entry Point
+   *
+   * v6.9.3 Shared Christmas 2026 Tournament:
+   *     Adds public shared race downloads and steward-authenticated
+   *     uploads, retaining local captures and isolated D1 storage.
    *
    * v6.9.2 Christmas Tournament Attendance Scoring:
    *     Missing a race now adds a penalty equal to the number of
@@ -221,6 +225,7 @@
   // ============================================================
   var CF_INGEST_ENDPOINT    = 'https://nuclear-family.selbaer.workers.dev/ingest-race';
   var CF_STANDINGS_ENDPOINT = 'https://nuclear-family.selbaer.workers.dev/standings';
+  var CF_CHRISTMAS_RACES_ENDPOINT = 'https://nuclear-family.selbaer.workers.dev/christmas-2026/races';
   var CF_RACE_VERIFY_ENDPOINT = 'https://nuclear-family.selbaer.workers.dev/race-status';
   var CF_HEALTH_ENDPOINT    = 'https://nuclear-family.selbaer.workers.dev/health';
   var CF_ADMIN_HEALTH_ENDPOINT = 'https://nuclear-family.selbaer.workers.dev/admin/health';
@@ -5665,6 +5670,9 @@ function runDatabaseToolsDiagnostics() {
   var CHRISTMAS_STORAGE_KEY = 'nbf_christmas_2026_tournament_v1';
   var CHRISTMAS_PENDING_KEY = 'nbf_christmas_2026_pending_race_v1';
   var CHRISTMAS_CAPTURE_IN_FLIGHT = {};
+  var CHRISTMAS_REFRESH_IN_FLIGHT = false;
+  var CHRISTMAS_LAST_REMOTE_FETCH = 0;
+  var CHRISTMAS_REMOTE_STATUS = 'Not checked';
 
   function loadChristmasTournament() {
     try {
@@ -5677,6 +5685,134 @@ function runDatabaseToolsDiagnostics() {
   function saveChristmasTournament(data) {
     localStorage.setItem(CHRISTMAS_STORAGE_KEY, JSON.stringify(data || { races: [] }));
   }
+
+
+  function christmasMergeRemoteRaces(remoteRaces, localRaces) {
+    var merged = {};
+    (localRaces || []).forEach(function(race) {
+      if (race && race.race_id !== undefined) merged[String(race.race_id)] = race;
+    });
+    (remoteRaces || []).forEach(function(remote) {
+      if (!remote || remote.race_id === undefined) return;
+      var id = String(remote.race_id);
+      var local = merged[id];
+      if (local && Array.isArray(local.results)) {
+        var localSkills = {};
+        local.results.forEach(function(row) {
+          var key = String(row.id || row.name);
+          if (row.racing_skill !== null && row.racing_skill !== undefined) localSkills[key] = row.racing_skill;
+        });
+        (remote.results || []).forEach(function(row) {
+          var key = String(row.id || row.name);
+          if ((row.racing_skill === null || row.racing_skill === undefined) && localSkills[key] !== undefined) {
+            row.racing_skill = localSkills[key];
+          }
+        });
+      }
+      merged[id] = remote;
+    });
+    return Object.keys(merged).map(function(id) { return merged[id]; })
+      .sort(function(a, b) { return String(a.captured_at || '').localeCompare(String(b.captured_at || '')); });
+  }
+
+  function christmasBackendPayload(race) {
+    return {
+      race_id: String(race.race_id),
+      url: String(race.url || ''),
+      track: String(race.track || ''),
+      laps: Number(race.laps) || 0,
+      captured_at: race.captured_at || new Date().toISOString(),
+      winner: String(race.winner || ''),
+      fastest_lap: Number(race.fastest_lap),
+      results: (race.results || []).map(function(driver) {
+        return {
+          id: Number(driver.id) || 0,
+          name: String(driver.name || ''),
+          position: Number(driver.position),
+          totalTime: Number(driver.totalTime),
+          bestLap: Number(driver.bestLap),
+          racing_skill: driver.racing_skill === undefined ? null : driver.racing_skill
+        };
+      })
+    };
+  }
+
+  function christmasUploadRace(race) {
+    var token = STATE_ADMIN_TOKEN_SESSION || STATE_STEWARD_TOKEN;
+    if (!token || !race || !race.race_id) return Promise.resolve({ ok: false, skipped: true });
+    return backendRequest(CF_CHRISTMAS_RACES_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + token
+      },
+      body: JSON.stringify(christmasBackendPayload(race))
+    }, 12000).then(function(response) {
+      return response.json().then(function(body) {
+        if (!response.ok) throw new Error(body && body.error ? body.error : 'HTTP ' + response.status);
+        CHRISTMAS_REMOTE_STATUS = 'Published';
+        return body;
+      });
+    }).catch(function(error) {
+      CHRISTMAS_REMOTE_STATUS = 'Upload failed: ' + (error && error.message ? error.message : String(error));
+      console.warn('[Nuclear Family] Christmas tournament upload failed:', error);
+      return { ok: false, error: CHRISTMAS_REMOTE_STATUS };
+    });
+  }
+
+  function christmasRefreshFromBackend(force) {
+    if (CHRISTMAS_REFRESH_IN_FLIGHT) return;
+    if (!force && Date.now() - CHRISTMAS_LAST_REMOTE_FETCH < 15000) return;
+    CHRISTMAS_REFRESH_IN_FLIGHT = true;
+    backendRequest(CF_CHRISTMAS_RACES_ENDPOINT, { method: 'GET' }, 10000)
+      .then(function(response) {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return response.json();
+      })
+      .then(function(payload) {
+        if (!payload || !payload.ok || !Array.isArray(payload.races)) throw new Error('Invalid shared tournament response');
+        var local = loadChristmasTournament();
+        saveChristmasTournament({ races: christmasMergeRemoteRaces(payload.races, local.races || []) });
+        CHRISTMAS_REMOTE_STATUS = 'Shared data connected';
+        CHRISTMAS_LAST_REMOTE_FETCH = Date.now();
+        if (STATE_ACTIVE_TAB === 'christmas' && document.getElementById('nbf-layout-body')) {
+          renderChristmasTournamentPanel();
+        }
+      })
+      .catch(function(error) {
+        CHRISTMAS_REMOTE_STATUS = 'Offline — showing local captures';
+        console.warn('[Nuclear Family] Christmas tournament download failed:', error);
+      })
+      .finally(function() { CHRISTMAS_REFRESH_IN_FLIGHT = false; });
+  }
+
+  function christmasPublishLocalRaces() {
+    var races = loadChristmasTournament().races || [];
+    if (!races.length) {
+      showScraperToast('No local Christmas races to publish.', 'info', 3000);
+      return;
+    }
+    var token = STATE_ADMIN_TOKEN_SESSION || STATE_STEWARD_TOKEN;
+    if (!token) {
+      showScraperToast('Steward token required to publish shared races.', 'error', 4000);
+      return;
+    }
+    var index = 0, failed = 0;
+    function next() {
+      if (index >= races.length) {
+        christmasRefreshFromBackend(true);
+        showScraperToast(failed ? 'Published with ' + failed + ' error(s).' : 'All local Christmas races published.', failed ? 'warning' : 'success', 4500);
+        return;
+      }
+      var race = races[index++];
+      christmasUploadRace(race).then(function(result) {
+        if (!result || !result.ok) failed++;
+        next();
+      });
+    }
+    next();
+  }
+
 
   function christmasEscape(value) { return escapeHTML(value == null ? '' : String(value)); }
 
@@ -5811,7 +5947,11 @@ function runDatabaseToolsDiagnostics() {
     if (!STATE_API_KEY || typeof GM_xmlhttpRequest !== 'function') return;
     var queue = drivers.filter(function(d) { return d.id && (d.racing_skill === null || d.racing_skill === undefined || !Number.isFinite(Number(d.racing_skill))); });
     function next() {
-      if (!queue.length) return;
+      if (!queue.length) {
+        var saved = loadChristmasTournament().races.find(function(r) { return String(r.race_id) === String(raceId); });
+        if (saved) christmasUploadRace(saved);
+        return;
+      }
       var driver = queue.shift();
       GM_xmlhttpRequest({
         method: 'GET',
@@ -5895,12 +6035,13 @@ function runDatabaseToolsDiagnostics() {
   function renderChristmasTournamentPanel() {
     var target = document.getElementById('nbf-layout-body');
     if (!target) return;
+    christmasRefreshFromBackend(false);
     var store = loadChristmasTournament();
     var races = (store.races || []).slice().sort(function(a, b) { return String(a.captured_at || '').localeCompare(String(b.captured_at || '')); });
     var standings = christmasRankRows(races);
     var html = '<div style="padding:22px;max-width:1180px;margin:0 auto;background:var(--nbf-main);color:var(--nbf-txt);font-family:sans-serif;">';
-    html += '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--nbf-bld);padding-bottom:12px;margin-bottom:16px;"><div><h2 style="margin:0;font-size:18px;">🎄 Christmas 2026 Tournament</h2><p style="margin:5px 0 0;font-size:12px;color:var(--nbf-mut);">One combined tournament. Every race has its own results table, followed by the overall ranking across all captured races. Stored locally; separate from league and championship data.</p></div><span style="font-size:11px;color:var(--nbf-mut);">' + races.length + ' race(s) captured</span></div>';
-    html += '<div style="padding:14px;border:1px solid var(--nbf-bld);border-radius:10px;background:var(--nbf-alt2);margin-bottom:18px;"><h3 style="margin:0 0 10px;font-size:13px;">Add a race URL</h3><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><input id="nbf-xmas-url" type="url" placeholder="https://www.torn.com/page.php?sid=racing&tab=log&raceID=123456" style="flex:1;min-width:260px;padding:9px;border:1px solid var(--nbf-btn-border);border-radius:6px;background:var(--nbf-field-bg);color:var(--nbf-txt);font-size:12px;"><button id="nbf-xmas-open" style="padding:9px 13px;border:0;border-radius:6px;background:#15803d;color:#fff;font-weight:700;cursor:pointer;">Open &amp; Capture</button><button id="nbf-xmas-refresh" style="padding:9px 13px;border:1px solid var(--nbf-btn-border);border-radius:6px;background:var(--nbf-btn-base);color:var(--nbf-txt);cursor:pointer;">Refresh</button></div><p style="font-size:11px;color:var(--nbf-mut);line-height:1.5;margin:9px 0 0;">Paste a completed Torn race-log URL and open it. Hyper-Drive captures the result and fastest lap when Torn loads the race data. Keep this dashboard tab open; return and press Refresh after capture. All submitted races count toward the same overall ranking. Racing skill is display-only.</p></div>';
+    html += '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--nbf-bld);padding-bottom:12px;margin-bottom:16px;"><div><h2 style="margin:0;font-size:18px;">🎄 Christmas 2026 Tournament</h2><p style="margin:5px 0 0;font-size:12px;color:var(--nbf-mut);">One combined tournament. Every race has its own results table, followed by the overall ranking across all captured races. Shared across Hyper-Drive users; local captures are retained as a fallback. Separate from league and championship data.</p></div><span style="font-size:11px;color:var(--nbf-mut);">' + races.length + ' race(s) · ' + christmasEscape(CHRISTMAS_REMOTE_STATUS) + '</span></div>';
+    html += '<div style="padding:14px;border:1px solid var(--nbf-bld);border-radius:10px;background:var(--nbf-alt2);margin-bottom:18px;"><h3 style="margin:0 0 10px;font-size:13px;">Add a race URL</h3><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><input id="nbf-xmas-url" type="url" placeholder="https://www.torn.com/page.php?sid=racing&tab=log&raceID=123456" style="flex:1;min-width:260px;padding:9px;border:1px solid var(--nbf-btn-border);border-radius:6px;background:var(--nbf-field-bg);color:var(--nbf-txt);font-size:12px;"><button id="nbf-xmas-open" style="padding:9px 13px;border:0;border-radius:6px;background:#15803d;color:#fff;font-weight:700;cursor:pointer;">Open &amp; Capture</button><button id="nbf-xmas-refresh" style="padding:9px 13px;border:1px solid var(--nbf-btn-border);border-radius:6px;background:var(--nbf-btn-base);color:var(--nbf-txt);cursor:pointer;">Refresh shared data</button>' + ((STATE_ADMIN_TOKEN_SESSION || STATE_STEWARD_TOKEN) ? '<button id="nbf-xmas-publish" style="padding:9px 13px;border:1px solid var(--nbf-btn-border);border-radius:6px;background:var(--nbf-btn-base);color:var(--nbf-txt);cursor:pointer;">Publish local captures</button>' : '') + '</div><p style="font-size:11px;color:var(--nbf-mut);line-height:1.5;margin:9px 0 0;">Paste a completed Torn race-log URL and open it. Hyper-Drive captures the result and fastest lap. Shared races are downloaded automatically; only an authorised steward can publish new races. Existing local captures can be published with the steward control. Racing skill is display-only.</p></div>';
 
     html += '<section style="margin:18px 0 24px;"><h3 style="font-size:15px;margin:0 0 9px;">Individual race results</h3>';
     if (!races.length) html += '<p style="font-size:12px;color:var(--nbf-mut);">No races captured yet. Add completed race URLs above; each race will appear here as its own table.</p>';
@@ -5939,7 +6080,9 @@ function runDatabaseToolsDiagnostics() {
       window.open(parsed.href, '_blank', 'noopener');
     });
     var refreshBtn = document.getElementById('nbf-xmas-refresh');
-    if (refreshBtn) refreshBtn.addEventListener('click', renderChristmasTournamentPanel);
+    if (refreshBtn) refreshBtn.addEventListener('click', function() { christmasRefreshFromBackend(true); renderChristmasTournamentPanel(); });
+    var publishBtn = document.getElementById('nbf-xmas-publish');
+    if (publishBtn) publishBtn.addEventListener('click', christmasPublishLocalRaces);
     target.querySelectorAll('[data-xmas-delete]').forEach(function(btn) {
       btn.addEventListener('click', function() {
         var id = this.getAttribute('data-xmas-delete');
