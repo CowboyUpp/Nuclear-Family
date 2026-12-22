@@ -1,5 +1,5 @@
 // Nuclear Family Backend Worker
-// Version: v6.2-step1
+// Version: v6.2-step2-christmas
 //
 // Cloudflare bindings expected:
 // - DB: D1 database
