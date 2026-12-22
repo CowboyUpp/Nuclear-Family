@@ -63,7 +63,7 @@ async function handleChristmasRacesGet(env) {
        FROM christmas_2026_races ORDER BY captured_at ASC, race_id ASC`
     ).all();
     const resultRows = await env.DB.prepare(
-      `SELECT race_id, driver_id, driver_name, position, total_time, best_lap, racing_skill
+      `SELECT race_id, driver_key, driver_id, driver_name, position, total_time, best_lap, racing_skill
        FROM christmas_2026_results ORDER BY race_id ASC, position ASC`
     ).all();
     const grouped = new Map();
@@ -118,10 +118,10 @@ async function handleChristmasRacePost(request, env) {
 
     if (existing) {
       const oldRows = await env.DB.prepare(
-        "SELECT driver_id, driver_name, position, total_time, best_lap FROM christmas_2026_results WHERE race_id = ?"
+        "SELECT driver_key, driver_id, driver_name, position, total_time, best_lap FROM christmas_2026_results WHERE race_id = ?"
       ).bind(raceId).all();
       const oldByKey = new Map((oldRows.results || []).map((row) => [
-        row.driver_id ? "id:" + String(row.driver_id) : "name:" + String(row.driver_name).trim().toLocaleLowerCase(), row
+        String(row.driver_key), row
       ]));
       const sameRace = String(existing.track || "") === String(payload.track || "") &&
         Number(existing.laps) === Number(payload.laps) &&
@@ -142,8 +142,8 @@ async function handleChristmasRacePost(request, env) {
 
       const updates = incoming.filter((row) => row.skill !== null).map((row) =>
         env.DB.prepare(
-          "UPDATE christmas_2026_results SET racing_skill = ? WHERE race_id = ? AND ((driver_id IS NOT NULL AND driver_id = ?) OR (driver_id IS NULL AND lower(driver_name) = ?))"
-        ).bind(row.skill, raceId, row.driverId, row.name.toLocaleLowerCase())
+          "UPDATE christmas_2026_results SET racing_skill = ? WHERE race_id = ? AND driver_key = ?"
+        ).bind(row.skill, raceId, row.driverKey)
       );
       if (updates.length) await env.DB.batch(updates);
       return jsonResponse({ ok: true, race_id: raceId, results: incoming.length, duplicate: true, updated: true });
@@ -155,8 +155,8 @@ async function handleChristmasRacePost(request, env) {
     ).bind(raceId, String(payload.url || ""), String(payload.track || ""), Number(payload.laps),
       capturedAt, String(payload.winner || ""), Number(payload.fastest_lap), new Date().toISOString())];
     for (const row of incoming) statements.push(env.DB.prepare(
-      "INSERT INTO christmas_2026_results (race_id, driver_id, driver_name, position, total_time, best_lap, racing_skill) VALUES (?, ?, ?, ?, ?, ?, ?)"
-    ).bind(raceId, row.driverId, row.name, row.position, row.totalTime, row.bestLap, row.skill));
+      "INSERT INTO christmas_2026_results (race_id, driver_key, driver_id, driver_name, position, total_time, best_lap, racing_skill) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(raceId, row.driverKey, row.driverId, row.name, row.position, row.totalTime, row.bestLap, row.skill));
     await env.DB.batch(statements);
     return jsonResponse({ ok: true, race_id: raceId, results: incoming.length, created: true });
   } catch (error) {
